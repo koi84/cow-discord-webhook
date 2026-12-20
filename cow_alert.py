@@ -14,14 +14,6 @@ STATE_FILE = Path("data/seen_games.json")
 CONFIG_FILE = Path("config.json")
 FLAGS = {"FR": "🇫🇷", "EN": "🇺🇸🇬🇧", "DE": "🇩🇪", "IT": "🇮🇹"}
 
-GAME_RE = re.compile(
-    r"(?P<id>\d{7,})\s*:\s*scrap date:.*?server:\s*"
-    r"(?P<language>[A-Z]{2}).*?-\s*game day:\s*(?P<day>\d+),\s*"
-    r"Scenario:\s*(?P<scenario>.*?)\.\s*Start Date:\s*"
-    r"(?P<start>.*?)\.\s*Opens? Slots:\s*(?P<slots>\d+)",
-    re.IGNORECASE,
-)
-
 
 def load_json(path, default):
     try:
@@ -37,18 +29,61 @@ def fetch_games():
         headers={"User-Agent": "CoW-Discord-Alerts/1.0 (+GitHub Actions)"},
     )
     response.raise_for_status()
-    text = BeautifulSoup(response.text, "html.parser").get_text(" ", strip=True)
-    games = []
-    for match in GAME_RE.finditer(text):
-        game = match.groupdict()
-        game["language"] = game["language"].upper()
-        game["scenario"] = " ".join(game["scenario"].split())
-        game["slots"] = int(game["slots"])
-        games.append(game)
-    if not games:
-        raise RuntimeError("Aucune partie détectée : la structure de CoW Stats a peut-être changé.")
-    return games
+    soup = BeautifulSoup(response.text, "html.parser")
+    required = ("game id", "server", "scenario", "game day", "start date", "open slots")
 
+    for table in soup.find_all("table"):
+        rows = table.find_all("tr")
+        for index, row in enumerate(rows):
+            headers = [
+                " ".join(re.sub(r"[^\w\s]", "", cell.get_text(" ", strip=True))
+                         .casefold().split())
+                for cell in row.find_all("th", recursive=False)
+            ]
+            if all(name in headers for name in required):
+                columns = {name: headers.index(name) for name in required}
+                data_rows = rows[index + 1:]
+                break
+        else:
+            continue
+        break
+    else:
+        raise RuntimeError(
+            f"Tableau des parties introuvable (HTTP {response.status_code})."
+        )
+
+    games = []
+    last_column = max(columns.values())
+    for row in data_rows:
+        cells = row.find_all("td", recursive=False)
+        if len(cells) <= last_column:
+            continue
+
+        values = {
+            name: cells[index].get_text(" ", strip=True)
+            for name, index in columns.items()
+        }
+        game_id = re.fullmatch(r"#?(\d{7,})", values["game id"])
+        server = re.match(r"[A-Z]{2}", values["server"], re.IGNORECASE)
+        day = values["game day"]
+        slots = values["open slots"]
+        if not (game_id and server and day.isdecimal() and slots.isdecimal()):
+            continue
+
+        games.append({
+            "id": game_id.group(1),
+            "language": server.group().upper(),
+            "scenario": " ".join(values["scenario"].split()),
+            "day": day,
+            "start": values["start date"],
+            "slots": int(slots),
+        })
+
+    if not games:
+        raise RuntimeError(
+            f"Tableau trouvé, mais aucune partie lisible ({len(data_rows)} lignes)."
+        )
+    return games
 
 def wanted(game, config):
     matches_filters = (
