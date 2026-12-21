@@ -12,7 +12,7 @@ SOURCE_URL = "https://kr-cowstats.com/games_list"
 DETAIL_URL = "https://kr-cowstats.com/{game_id}"
 STATE_FILE = Path("data/seen_games.json")
 CONFIG_FILE = Path("config.json")
-FLAGS = {"FR": "🇫🇷", "EN": "🇺🇸🇬🇧", "DE": "🇩🇪", "IT": "🇮🇹"}
+FLAGS = {"FR": "🇫🇷", "EN": "🇺🇸🇬🇧", "DE": "🇩🇪"}
 
 
 def load_json(path, default):
